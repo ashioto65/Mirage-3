@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>J-Mirage3 BLE Controller</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+      background-color: #0b0d14;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+
+    /* Custom large touch-friendly range sliders */
+    input[type="range"].ctrl-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 14px;
+      border-radius: 9999px;
+      background: #1e2436;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].ctrl-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3px solid var(--thumb-color, #f59e0b);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    input[type="range"].ctrl-slider::-webkit-slider-thumb:active {
+      transform: scale(1.12);
+    }
+    input[type="range"].ctrl-slider::-moz-range-thumb {
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3px solid var(--thumb-color, #f59e0b);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    /* Custom toggle switch */
+    .toggle-track {
+      transition: background-color 0.2s ease;
+    }
+    .toggle-dot {
+      transition: transform 0.2s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-24 selection:bg-indigo-500/30">
+
+  <!-- Sticky Header -->
+  <header class="sticky top-0 z-30 bg-[#0b0d14]/90 backdrop-blur-md border-b border-slate-800/80">
+    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div id="statusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 transition-colors"></div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-bold tracking-tight text-white truncate">J-Mirage3 Controller</h1>
+          <p id="statusText" class="text-[11px] text-slate-400 truncate">未接続</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnConnect" type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white transition flex items-center gap-1.5 shadow-sm">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7 7 10 10-5 5V2l5 5L7 17"/>
+          </svg>
+          <span id="btnConnectLabel">接続</span>
+        </button>
+
+        <button id="btnSettings" type="button" aria-label="表示・機能オプション"
+          class="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700/70 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+
+    <!-- Connection / Demo Banner (hidden once connected) -->
+    <div id="connectHintBanner" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 flex items-center justify-between gap-3">
+      <div class="text-xs text-slate-300 leading-relaxed">
+        <span class="font-semibold text-white">Android Chrome</span> で「接続」を押して <code class="text-indigo-300">J-Mirage3</code> を選択します。実機なしでUIを試す場合はデモモードを使えます。
+      </div>
+      <button id="btnDemoToggle" type="button"
+        class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        デモ開始
+      </button>
+    </div>
+
+    <!-- Wake Lock Bar -->
+    <section id="secWakeLock" data-module="wakeLock" class="rounded-2xl bg-slate-900/80 border border-slate-800/90 px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+        </svg>
+        <div class="min-w-0">
+          <p class="text-xs font-semibold text-slate-100">画面スリープ防止</p>
+          <p id="wakeLockStatus" class="text-[11px] text-slate-400 truncate">オフ（操作中の切断を防ぎます）</p>
+        </div>
+      </div>
+      <button id="btnWakeLock" type="button" role="switch" aria-checked="false"
+        class="toggle-track relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-slate-700 p-0.5 cursor-pointer">
+        <span class="toggle-dot inline-block h-5 w-5 rounded-full bg-white shadow transform translate-x-0"></span>
+      </button>
+    </section>
+
+    <!-- Rotation Card -->
+    <section id="secRotation" data-module="rotation" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          <h2 class="text-sm font-bold text-white">回転</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="rotPct" class="text-base font-bold tabular-nums text-amber-400">0%</span>
+          <button id="btnRotZero" type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 active:scale-95 transition">
+            停止
+          </button>
+        </div>
+      </div>
+
+      <input id="sliderRot" type="range" min="0" max="255" value="0" class="ctrl-slider" style="--thumb-color: #f59e0b;" />
+
+      <div class="grid grid-cols-5 gap-1.5 pt-0.5">
+        <button type="button" data-rot="0" class="rot-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">0%</button>
+        <button type="button" data-rot="64" class="rot-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">25%</button>
+        <button type="button" data-rot="128" class="rot-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">50%</button>
+        <button type="button" data-rot="192" class="rot-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">75%</button>
+        <button type="button" data-rot="255" class="rot-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">100%</button>
+      </div>
+    </section>
+
+    <!-- Vibration Card -->
+    <section id="secVibration" data-module="vibration" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-pink-500"></span>
+          <h2 class="text-sm font-bold text-white">振動</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="vibPct" class="text-base font-bold tabular-nums text-pink-400">0%</span>
+          <button id="btnVibZero" type="button"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 active:scale-95 transition">
+            停止
+          </button>
+        </div>
+      </div>
+
+      <input id="sliderVib" type="range" min="0" max="255" value="0" class="ctrl-slider" style="--thumb-color: #ec4899;" />
+
+      <div class="grid grid-cols-5 gap-1.5 pt-0.5">
+        <button type="button" data-vib="0" class="vib-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">0%</button>
+        <button type="button" data-vib="64" class="vib-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">25%</button>
+        <button type="button" data-vib="128" class="vib-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">50%</button>
+        <button type="button" data-vib="192" class="vib-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">75%</button>
+        <button type="button" data-vib="255" class="vib-step py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 active:scale-95 transition">100%</button>
+      </div>
+    </section>
+
+    <!-- Suction Card -->
+    <section id="secSuction" data-module="suction" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+          <h2 class="text-sm font-bold text-white">吸引</h2>
+          <span class="text-[11px] text-slate-400">1–3 連続 / 4–7 リズム</span>
+        </div>
+        <span id="sucLabel" class="text-sm font-bold tabular-nums text-sky-400">OFF</span>
+      </div>
+
+      <div id="suctionGrid" class="grid grid-cols-4 gap-2">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- Auto Rhythm Card -->
+    <section id="secRhythm" data-module="rhythm" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-violet-400"></span>
+          <h2 class="text-sm font-bold text-white">自動リズム運転</h2>
+        </div>
+        <button id="btnRhythmToggle" type="button"
+          class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 active:scale-95 text-white transition">
+          開始
+        </button>
+      </div>
+
+      <div class="grid grid-cols-4 gap-1.5">
+        <button type="button" data-pattern="wave" class="rhythm-pat py-2 rounded-xl text-xs font-semibold border transition">波</button>
+        <button type="button" data-pattern="pulse" class="rhythm-pat py-2 rounded-xl text-xs font-semibold border transition">パルス</button>
+        <button type="button" data-pattern="escalate" class="rhythm-pat py-2 rounded-xl text-xs font-semibold border transition">上昇</button>
+        <button type="button" data-pattern="random" class="rhythm-pat py-2 rounded-xl text-xs font-semibold border transition">ランダム</button>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>スピード</span>
+          <span id="rhythmSpeedLabel" class="font-semibold text-violet-300">標準</span>
+        </div>
+        <input id="sliderRhythmSpeed" type="range" min="1" max="10" value="5" class="ctrl-slider" style="--thumb-color: #8b5cf6;" />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 pt-0.5">
+        <span class="text-xs text-slate-400 mr-1">対象:</span>
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/70 text-xs text-slate-200 cursor-pointer select-none">
+          <input id="chkRhythmRot" type="checkbox" checked class="accent-amber-400 rounded" /> 回転
+        </label>
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/70 text-xs text-slate-200 cursor-pointer select-none">
+          <input id="chkRhythmVib" type="checkbox" checked class="accent-pink-500 rounded" /> 振動
+        </label>
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/70 text-xs text-slate-200 cursor-pointer select-none">
+          <input id="chkRhythmSuc" type="checkbox" class="accent-sky-400 rounded" /> 吸引
+        </label>
+      </div>
+    </section>
+
+    <!-- Presets Card -->
+    <section id="secPresets" data-module="presets" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-teal-400"></span>
+          <h2 class="text-sm font-bold text-white">プリセット</h2>
+        </div>
+        <span class="text-[11px] text-slate-400">タップで即呼び出し</span>
+      </div>
+
+      <div id="presetList" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <!-- Populated by JS -->
+      </div>
+
+      <div class="flex items-center gap-2 pt-1">
+        <input id="inputPresetName" type="text" maxlength="20" placeholder="プリセット名（例：お気に入り1）"
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500" />
+        <button id="btnSavePreset" type="button"
+          class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-500 active:scale-95 text-white transition">
+          現在値を保存
+        </button>
+      </div>
+    </section>
+
+    <!-- Remote AI Bridge (ntfy.sh SSE) Card -->
+    <section id="secRemote" data-module="remote" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="remoteDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 transition-colors"></span>
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-white truncate">AIミニアプリ連携（リモート受信）</h2>
+            <p id="remoteStatus" class="text-[11px] text-slate-400 truncate">停止中（ntfy.sh 経由で即時受信）</p>
+          </div>
+        </div>
+        <button id="btnRemoteToggle" type="button"
+          class="shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white transition">
+          待機開始
+        </button>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <span>秘密チャンネルID（他人に知られない文字列）</span>
+          <button id="btnGenTopic" type="button" class="text-cyan-400 hover:text-cyan-300 font-medium transition">ランダム生成</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="inputRemoteTopic" type="text" maxlength="64" placeholder="例: m3-xxxxxxxxxxxx"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500" />
+          <button id="btnCopyAiPrompt" type="button"
+            class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 active:scale-95 transition">
+            AI用コードをコピー
+          </button>
+        </div>
+      </div>
+
+      <div id="remoteSeqBar" class="hidden rounded-xl bg-cyan-950/40 border border-cyan-800/60 px-3 py-2 flex items-center justify-between gap-2">
+        <span id="remoteSeqText" class="text-xs text-cyan-200 font-medium truncate">シーケンス再生中...</span>
+        <button id="btnStopSeq" type="button"
+          class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition">停止</button>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 pt-0.5">
+        <span id="remoteLastCmd" class="text-[11px] text-slate-500 font-mono truncate">最終受信: なし</span>
+        <button id="btnRemoteTest" type="button"
+          class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/70 active:scale-95 transition">
+          テスト受信
+        </button>
+      </div>
+    </section>
+
+    <!-- BLE Debug Log & Raw Hex Sender -->
+    <section id="secDebug" data-module="debug" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+          <h2 class="text-sm font-bold text-white">BLE 通信ログ / Hex手動送信</h2>
+        </div>
+        <button id="btnClearLog" type="button"
+          class="text-[11px] text-slate-400 hover:text-white transition">クリア</button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input id="inputRawHex" type="text" placeholder="例: A0033C000000AA"
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-xs font-mono uppercase text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+        <button id="btnSendHex" type="button"
+          class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-700 hover:bg-slate-600 active:scale-95 text-white transition">
+          送信
+        </button>
+      </div>
+
+      <div id="logBox" class="h-32 overflow-y-auto rounded-xl bg-[#07090e] border border-slate-800 p-2.5 font-mono text-[11px] text-slate-300 space-y-1">
+        <div class="text-slate-500">待機中...</div>
+      </div>
+    </section>
+
+    <!-- Empty state when all modules hidden -->
+    <div id="emptyModulesNotice" class="hidden rounded-2xl bg-slate-900/80 border border-slate-800 p-6 text-center space-y-3">
+      <p class="text-sm text-slate-300">すべての機能パネルが非表示になっています。</p>
+      <button id="btnShowAllFromEmpty" type="button"
+        class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition">
+        すべて表示に戻す
+      </button>
+    </div>
+
+  </main>
+
+  <!-- Fixed Bottom Emergency Stop Bar -->
+  <div class="fixed bottom-0 inset-x-0 z-30 bg-[#0b0d14]/95 backdrop-blur-md border-t border-slate-800/90 px-4 py-3">
+    <div class="max-w-lg mx-auto flex items-center gap-3">
+      <button id="btnEmergencyStop" type="button"
+        class="flex-1 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-[0.98] text-white font-bold text-sm tracking-wide shadow-lg shadow-rose-950/50 transition flex items-center justify-center gap-2">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="5" y="5" width="14" height="14" rx="2"/>
+        </svg>
+        全停止（STOP）
+      </button>
+    </div>
+  </div>
+
+  <!-- Settings / Visibility Options Modal -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700/80 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">表示・機能オプション</h2>
+          <p class="text-xs text-slate-400 mt-0.5">使わない機能をオフにして画面をすっきりできます</p>
+        </div>
+        <button id="btnCloseSettings" type="button" aria-label="閉じる"
+          class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Quick layout presets -->
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnLayoutAll" type="button"
+          class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          すべて表示
+        </button>
+        <button id="btnLayoutMinimal" type="button"
+          class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          最小構成（3操作のみ）
+        </button>
+      </div>
+
+      <!-- Module toggles -->
+      <div id="moduleToggleList" class="space-y-2.5">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Connection filter option -->
+      <div class="pt-2 border-t border-slate-800 space-y-2">
+        <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
+          <div>
+            <p class="text-xs font-semibold text-slate-200">すべてのBLE機器をスキャン</p>
+            <p class="text-[11px] text-slate-400">接続時に J-Mirage3 が一覧に出ない場合のみオン</p>
+          </div>
+          <input id="chkAcceptAllDevices" type="checkbox" class="w-4 h-4 accent-indigo-500 rounded" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+    <div id="toastInner" class="px-4 py-2 rounded-full bg-slate-800/95 border border-slate-600 text-xs font-medium text-white shadow-xl whitespace-nowrap"></div>
+  </div>
+
+  <script>
+    (() => {
+      // ===== BLE Protocol Constants for J-Mirage3 =====
+      const SERVICE_UUID = '0000ffa0-0000-1000-8000-00805f9b34fb';
+      const CHAR_WRITE_UUID = '0000ffa1-0000-1000-8000-00805f9b34fb';
+
+      const MODULE_DEFS = [
+        { key: 'rotation',  label: '回転コントロール',       desc: '回転スライダーと段階ボタン' },
+        { key: 'vibration', label: '振動コントロール',       desc: '振動スライダーと段階ボタン' },
+        { key: 'suction',   label: '吸引コントロール',       desc: '吸引レベル 0〜7 の切替ボタン' },
+        { key: 'rhythm',    label: '自動リズム運転',         desc: '波・パルス・上昇・ランダムの自動制御' },
+        { key: 'presets',   label: 'プリセット保存',         desc: '好みの組み合わせを保存＆呼び出し' },
+        { key: 'wakeLock',  label: '画面スリープ防止バー',   desc: '操作中の画面オフ・切断を防止' },
+        { key: 'remote',    label: 'AIミニアプリ連携（リモート）', desc: 'ntfy.sh 経由でAIからの指示・シーケンスを即時受信' },
+        { key: 'debug',     label: 'BLE通信ログ / Hex送信',  desc: '送信コマンド確認と手動テスト' }
+      ];
+
+      const DEFAULT_MODULES = {
+        rotation: true,
+        vibration: true,
+        suction: true,
+        rhythm: true,
+        presets: true,
+        wakeLock: true,
+        remote: true,
+        debug: false
+      };
+
+      const DEFAULT_PRESETS = [
+        { id: 'p1', name: 'ゆるやか', rot: 70,  vib: 60,  suc: 1 },
+        { id: 'p2', name: 'バランス', rot: 140, vib: 140, suc: 3 },
+        { id: 'p3', name: 'リズム強', rot: 200, vib: 180, suc: 5 },
+        { id: 'p4', name: 'フルパワー', rot: 255, vib: 255, suc: 7 }
+      ];
+
+      // ===== Safe Storage Helpers =====
+      function loadJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
+      }
+      function saveJSON(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch {
+          // Ignore storage errors in restricted contexts
+        }
+      }
+
+      // ===== App State =====
+      const state = {
+        device: null,
+        writeChar: null,
+        connected: false,
+        demoMode: false,
+        acceptAllDevices: loadJSON('m3_accept_all', false),
+        rot: 0,
+        vib: 0,
+        suc: 0,
+        rhythmRunning: false,
+        rhythmPattern: 'wave',
+        rhythmSpeed: 5,
+        rhythmTimer: null,
+        rhythmStep: 0,
+        wakeLockSentinel: null,
+        wakeLockEnabled: false,
+        modules: { ...DEFAULT_MODULES, ...loadJSON('m3_modules', {}) },
+        presets: loadJSON('m3_presets', DEFAULT_PRESETS),
+        writing: false,
+        pendingRotVib: false,
+        pendingSuc: false,
+        lastSentRotVib: 0,
+        rotVibThrottleTimer: null,
+        remoteTopic: loadJSON('m3_remote_topic', ''),
+        remoteActive: false,
+        remoteSource: null,
+        seqTimer: null,
+        seqRunning: false
+      };
+
+      // ===== DOM Refs =====
+      const el = {
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        btnConnect: document.getElementById('btnConnect'),
+        btnConnectLabel: document.getElementById('btnConnectLabel'),
+        btnSettings: document.getElementById('btnSettings'),
+        connectHintBanner: document.getElementById('connectHintBanner'),
+        btnDemoToggle: document.getElementById('btnDemoToggle'),
+        btnWakeLock: document.getElementById('btnWakeLock'),
+        wakeLockStatus: document.getElementById('wakeLockStatus'),
+        sliderRot: document.getElementById('sliderRot'),
+        rotPct: document.getElementById('rotPct'),
+        btnRotZero: document.getElementById('btnRotZero'),
+        sliderVib: document.getElementById('sliderVib'),
+        vibPct: document.getElementById('vibPct'),
+        btnVibZero: document.getElementById('btnVibZero'),
+        sucLabel: document.getElementById('sucLabel'),
+        suctionGrid: document.getElementById('suctionGrid'),
+        btnRhythmToggle: document.getElementById('btnRhythmToggle'),
+        sliderRhythmSpeed: document.getElementById('sliderRhythmSpeed'),
+        rhythmSpeedLabel: document.getElementById('rhythmSpeedLabel'),
+        chkRhythmRot: document.getElementById('chkRhythmRot'),
+        chkRhythmVib: document.getElementById('chkRhythmVib'),
+        chkRhythmSuc: document.getElementById('chkRhythmSuc'),
+        presetList: document.getElementById('presetList'),
+        inputPresetName: document.getElementById('inputPresetName'),
+        btnSavePreset: document.getElementById('btnSavePreset'),
+        inputRawHex: document.getElementById('inputRawHex'),
+        btnSendHex: document.getElementById('btnSendHex'),
+        btnClearLog: document.getElementById('btnClearLog'),
+        logBox: document.getElementById('logBox'),
+        emptyModulesNotice: document.getElementById('emptyModulesNotice'),
+        btnShowAllFromEmpty: document.getElementById('btnShowAllFromEmpty'),
+        btnEmergencyStop: document.getElementById('btnEmergencyStop'),
+        settingsModal: document.getElementById('settingsModal'),
+        btnCloseSettings: document.getElementById('btnCloseSettings'),
+        btnLayoutAll: document.getElementById('btnLayoutAll'),
+        btnLayoutMinimal: document.getElementById('btnLayoutMinimal'),
+        moduleToggleList: document.getElementById('moduleToggleList'),
+        chkAcceptAllDevices: document.getElementById('chkAcceptAllDevices'),
+        remoteDot: document.getElementById('remoteDot'),
+        remoteStatus: document.getElementById('remoteStatus'),
+        btnRemoteToggle: document.getElementById('btnRemoteToggle'),
+        btnGenTopic: document.getElementById('btnGenTopic'),
+        inputRemoteTopic: document.getElementById('inputRemoteTopic'),
+        btnCopyAiPrompt: document.getElementById('btnCopyAiPrompt'),
+        remoteSeqBar: document.getElementById('remoteSeqBar'),
+        remoteSeqText: document.getElementById('remoteSeqText'),
+        btnStopSeq: document.getElementById('btnStopSeq'),
+        remoteLastCmd: document.getElementById('remoteLastCmd'),
+        btnRemoteTest: document.getElementById('btnRemoteTest'),
+        toast: document.getElementById('toast'),
+        toastInner: document.getElementById('toastInner')
+      };
+
+      // ===== Toast & Logging =====
+      let toastTimer = null;
+      function showToast(msg) {
+        el.toastInner.textContent = msg;
+        el.toast.classList.remove('opacity-0');
+        el.toast.classList.add('opacity-100');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove('opacity-100');
+          el.toast.classList.add('opacity-0');
+        }, 2000);
+      }
+
+      function bytesToHex(bytes) {
+        return Array.from(bytes, b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+      }
+
+      function addLog(msg, tone = 'normal') {
+        const line = document.createElement('div');
+        const now = new Date();
+        const ts = now.toTimeString().slice(0, 8);
+        const color = tone === 'err' ? 'text-rose-400' : tone === 'ok' ? 'text-emerald-400' : 'text-slate-300';
+        line.className = color;
+        line.textContent = `[${ts}] ${msg}`;
+        if (el.logBox.firstElementChild && el.logBox.firstElementChild.textContent === '待機中...') {
+          el.logBox.innerHTML = '';
+        }
+        el.logBox.appendChild(line);
+        while (el.logBox.children.length > 60) {
+          el.logBox.removeChild(el.logBox.firstChild);
+        }
+        el.logBox.scrollTop = el.logBox.scrollHeight;
+      }
+
+      // ===== BLE Write Queue =====
+      async function writeBytes(bytes) {
+        const hex = bytesToHex(bytes);
+        if (state.demoMode && !state.connected) {
+          addLog(`DEMO TX: ${hex}`, 'ok');
+          return true;
+        }
+        if (!state.connected || !state.writeChar) {
+          return false;
+        }
+        try {
+          if (typeof state.writeChar.writeValueWithoutResponse === 'function') {
+            await state.writeChar.writeValueWithoutResponse(bytes);
+          } else {
+            await state.writeChar.writeValue(bytes);
+          }
+          addLog(`TX: ${hex}`, 'ok');
+          return true;
+        } catch (err) {
+          addLog(`TX失敗: ${err.message || err}`, 'err');
+          return false;
+        }
+      }
+
+      async function flushQueue() {
+        if (state.writing) return;
+        state.writing = true;
+        try {
+          while (state.pendingRotVib || state.pendingSuc) {
+            if (state.pendingRotVib) {
+              state.pendingRotVib = false;
+              const cmd = new Uint8Array([0xA0, 0x03, state.rot, 0x00, 0x00, state.vib, 0xAA]);
+              await writeBytes(cmd);
+            }
+            if (state.pendingSuc) {
+              state.pendingSuc = false;
+              const cmd = new Uint8Array([0xA0, 0x0D, 0x00, 0x00, state.suc, 0xFF]);
+              await writeBytes(cmd);
+            }
+          }
+        } finally {
+          state.writing = false;
+        }
+      }
+
+      function scheduleRotVibSend(immediate = false) {
+        const now = Date.now();
+        const elapsed = now - state.lastSentRotVib;
+        if (immediate || elapsed >= 65) {
+          if (state.rotVibThrottleTimer) {
+            clearTimeout(state.rotVibThrottleTimer);
+            state.rotVibThrottleTimer = null;
+          }
+          state.lastSentRotVib = now;
+          state.pendingRotVib = true;
+          flushQueue();
+        } else if (!state.rotVibThrottleTimer) {
+          state.rotVibThrottleTimer = setTimeout(() => {
+            state.rotVibThrottleTimer = null;
+            state.lastSentRotVib = Date.now();
+            state.pendingRotVib = true;
+            flushQueue();
+          }, 65 - elapsed);
+        }
+      }
+
+      function sendSuctionNow() {
+        state.pendingSuc = true;
+        flushQueue();
+      }
+
+      // ===== BLE Connect / Disconnect =====
+      async function toggleConnect() {
+        if (state.connected && state.device && state.device.gatt.connected) {
+          stopRhythm();
+          state.rot = 0; state.vib = 0; state.suc = 0;
+          renderControls();
+          await writeBytes(new Uint8Array([0xA0, 0x03, 0, 0, 0, 0, 0xAA]));
+          await writeBytes(new Uint8Array([0xA0, 0x0D, 0, 0, 0, 0xFF]));
+          state.device.gatt.disconnect();
+          return;
+        }
+
+        if (!navigator.bluetooth) {
+          showToast('このブラウザは Web Bluetooth 非対応です（Android Chrome 推奨）');
+          addLog('navigator.bluetooth が利用できません', 'err');
+          return;
+        }
+
+        try {
+          el.statusText.textContent = 'スキャン中...';
+          const reqOpts = state.acceptAllDevices
+            ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID, 0xffe0, 0xffa0] }
+            : { filters: [{ namePrefix: 'J-Mirage' }], optionalServices: [SERVICE_UUID, 0xffe0, 0xffa0] };
+
+          const device = await navigator.bluetooth.requestDevice(reqOpts);
+          state.device = device;
+          device.addEventListener('gattserverdisconnected', onDisconnected);
+
+          el.statusText.textContent = '接続中...';
+          const server = await device.gatt.connect();
+          const service = await server.getPrimaryService(SERVICE_UUID);
+          const char = await service.getCharacteristic(CHAR_WRITE_UUID);
+
+          state.writeChar = char;
+          state.connected = true;
+          state.demoMode = false;
+          updateConnectionUI();
+          showToast(`${device.name || 'J-Mirage3'} に接続しました`);
+          addLog(`接続完了: ${device.name || 'Unknown'}`, 'ok');
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') {
+            el.statusText.textContent = state.demoMode ? 'デモモード動作中' : '未接続';
+            return;
+          }
+          addLog(`接続エラー: ${err.message || err}`, 'err');
+          showToast('接続に失敗しました（電源や距離を確認してください）');
+          updateConnectionUI();
+        }
+      }
+
+      function onDisconnected() {
+        stopRhythm();
+        state.connected = false;
+        state.writeChar = null;
+        updateConnectionUI();
+        showToast('切断されました');
+        addLog('デバイスから切断されました');
+      }
+
+      function updateConnectionUI() {
+        if (state.connected) {
+          el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_#34d399]';
+          el.statusText.textContent = `${state.device?.name || 'J-Mirage3'} 接続中`;
+          el.btnConnectLabel.textContent = '切断';
+          el.btnConnect.className = 'px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-700 hover:bg-slate-600 active:scale-95 text-white transition flex items-center gap-1.5';
+          el.connectHintBanner.classList.add('hidden');
+        } else if (state.demoMode) {
+          el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 shadow-[0_0_8px_#fbbf24]';
+          el.statusText.textContent = 'デモモード（実機未接続）';
+          el.btnConnectLabel.textContent = '接続';
+          el.btnConnect.className = 'px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white transition flex items-center gap-1.5 shadow-sm';
+          el.connectHintBanner.classList.remove('hidden');
+          el.btnDemoToggle.textContent = 'デモ終了';
+        } else {
+          el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
+          el.statusText.textContent = '未接続';
+          el.btnConnectLabel.textContent = '接続';
+          el.btnConnect.className = 'px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white transition flex items-center gap-1.5 shadow-sm';
+          el.connectHintBanner.classList.remove('hidden');
+          el.btnDemoToggle.textContent = 'デモ開始';
+        }
+      }
+
+      // ===== Wake Lock =====
+      async function setWakeLock(enable) {
+        if (!('wakeLock' in navigator)) {
+          state.wakeLockEnabled = false;
+          renderWakeLock();
+          if (enable) showToast('このブラウザはスリープ防止に対応していません');
+          return;
+        }
+        if (enable) {
+          try {
+            state.wakeLockSentinel = await navigator.wakeLock.request('screen');
+            state.wakeLockEnabled = true;
+            state.wakeLockSentinel.addEventListener('release', () => {
+              if (document.visibilityState === 'visible') {
+                state.wakeLockEnabled = false;
+                renderWakeLock();
+              }
+            });
+            showToast('画面スリープ防止をオンにしました');
+          } catch {
+            state.wakeLockEnabled = false;
+            showToast('スリープ防止の取得に失敗しました');
+          }
+        } else {
+          if (state.wakeLockSentinel) {
+            try { await state.wakeLockSentinel.release(); } catch {}
+            state.wakeLockSentinel = null;
+          }
+          state.wakeLockEnabled = false;
+        }
+        renderWakeLock();
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.wakeLockEnabled) {
+          setWakeLock(true);
+        }
+      });
+
+      function renderWakeLock() {
+        const dot = el.btnWakeLock.querySelector('.toggle-dot');
+        el.btnWakeLock.setAttribute('aria-checked', String(state.wakeLockEnabled));
+        if (state.wakeLockEnabled) {
+          el.btnWakeLock.classList.remove('bg-slate-700');
+          el.btnWakeLock.classList.add('bg-emerald-500');
+          dot.classList.remove('translate-x-0');
+          dot.classList.add('translate-x-5');
+          el.wakeLockStatus.textContent = 'オン（画面を点灯したままにします）';
+        } else {
+          el.btnWakeLock.classList.remove('bg-emerald-500');
+          el.btnWakeLock.classList.add('bg-slate-700');
+          dot.classList.remove('translate-x-5');
+          dot.classList.add('translate-x-0');
+          el.wakeLockStatus.textContent = 'オフ（操作中の切断を防ぎます）';
+        }
+      }
+
+      // ===== Controls Rendering =====
+      function renderControls() {
+        el.sliderRot.value = state.rot;
+        el.rotPct.textContent = `${Math.round((state.rot / 255) * 100)}%`;
+
+        el.sliderVib.value = state.vib;
+        el.vibPct.textContent = `${Math.round((state.vib / 255) * 100)}%`;
+
+        el.sucLabel.textContent = state.suc === 0
+          ? 'OFF'
+          : state.suc <= 3 ? `Lv.${state.suc}（連続）` : `Lv.${state.suc}（リズム）`;
+
+        // Update suction grid buttons
+        el.suctionGrid.querySelectorAll('button[data-suc]').forEach(btn => {
+          const lv = Number(btn.dataset.suc);
+          const active = lv === state.suc;
+          btn.className = active
+            ? 'py-2.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 shadow-sm shadow-sky-500/30 active:scale-95 transition'
+            : 'py-2.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/70 active:scale-95 transition';
+        });
+      }
+
+      function buildSuctionGrid() {
+        el.suctionGrid.innerHTML = '';
+        for (let i = 0; i <= 7; i++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.suc = String(i);
+          btn.textContent = i === 0 ? 'OFF' : `Lv.${i}`;
+          btn.addEventListener('click', () => {
+            if (state.rhythmRunning && el.chkRhythmSuc.checked) stopRhythm();
+            state.suc = i;
+            renderControls();
+            sendSuctionNow();
+          });
+          el.suctionGrid.appendChild(btn);
+        }
+      }
+
+      // ===== Auto Rhythm Engine =====
+      function renderRhythmUI() {
+        document.querySelectorAll('.rhythm-pat').forEach(btn => {
+          const active = btn.dataset.pattern === state.rhythmPattern;
+          btn.className = active
+            ? 'rhythm-pat py-2 rounded-xl text-xs font-semibold border border-violet-400 bg-violet-600/30 text-violet-200 transition'
+            : 'rhythm-pat py-2 rounded-xl text-xs font-semibold border border-slate-700/80 bg-slate-800/70 text-slate-400 hover:text-slate-200 transition';
+        });
+
+        const speedLabels = ['', 'とても遅い', '遅い', 'やや遅い', '少し遅い', '標準', 'やや速い', '速い', 'かなり速い', '高速', '最速'];
+        el.rhythmSpeedLabel.textContent = speedLabels[state.rhythmSpeed] || '標準';
+        el.sliderRhythmSpeed.value = state.rhythmSpeed;
+
+        if (state.rhythmRunning) {
+          el.btnRhythmToggle.textContent = '停止';
+          el.btnRhythmToggle.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 active:scale-95 text-white transition';
+        } else {
+          el.btnRhythmToggle.textContent = '開始';
+          el.btnRhythmToggle.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 active:scale-95 text-white transition';
+        }
+      }
+
+      function computeRhythmValue(pattern, step) {
+        if (pattern === 'wave') {
+          const s = (Math.sin(step * 0.35) + 1) / 2;
+          return Math.round(35 + s * 220);
+        }
+        if (pattern === 'pulse') {
+          return (step % 4 < 2) ? 230 : 25;
+        }
+        if (pattern === 'escalate') {
+          const cycle = step % 16;
+          return cycle === 15 ? 0 : Math.round(30 + (cycle / 14) * 225);
+        }
+        // random
+        return Math.round(30 + Math.random() * 225);
+      }
+
+      function startRhythm() {
+        if (!state.connected && !state.demoMode) {
+          showToast('先に接続するかデモモードを開始してください');
+          return;
+        }
+        if (!el.chkRhythmRot.checked && !el.chkRhythmVib.checked && !el.chkRhythmSuc.checked) {
+          showToast('対象（回転・振動・吸引）を1つ以上選んでください');
+          return;
+        }
+        stopRhythm();
+        state.rhythmRunning = true;
+        state.rhythmStep = 0;
+        renderRhythmUI();
+
+        const intervalMs = Math.max(220, 1250 - state.rhythmSpeed * 100);
+        const tick = () => {
+          const val = computeRhythmValue(state.rhythmPattern, state.rhythmStep++);
+          let rotVibChanged = false;
+          if (el.chkRhythmRot.checked) {
+            state.rot = val;
+            rotVibChanged = true;
+          }
+          if (el.chkRhythmVib.checked) {
+            state.vib = state.rhythmPattern === 'wave'
+              ? computeRhythmValue('wave', state.rhythmStep + 4)
+              : val;
+            rotVibChanged = true;
+          }
+          if (rotVibChanged) {
+            scheduleRotVibSend(true);
+          }
+          if (el.chkRhythmSuc.checked && state.rhythmStep % 3 === 1) {
+            const nextSuc = Math.max(1, Math.min(7, Math.round((val / 255) * 7)));
+            if (nextSuc !== state.suc) {
+              state.suc = nextSuc;
+              sendSuctionNow();
+            }
+          }
+          renderControls();
+        };
+        tick();
+        state.rhythmTimer = setInterval(tick, intervalMs);
+      }
+
+      function stopRhythm() {
+        if (state.rhythmTimer) {
+          clearInterval(state.rhythmTimer);
+          state.rhythmTimer = null;
+        }
+        state.rhythmRunning = false;
+        renderRhythmUI();
+      }
+
+      // ===== Presets =====
+      function renderPresets() {
+        el.presetList.innerHTML = '';
+        if (state.presets.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'col-span-full text-xs text-slate-500 py-2 text-center';
+          empty.textContent = 'プリセットがありません。下の入力欄から保存できます。';
+          el.presetList.appendChild(empty);
+          return;
+        }
+
+        state.presets.forEach(p => {
+          const wrap = document.createElement('div');
+          wrap.className = 'flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 border border-slate-700/70 p-2.5';
+
+          const applyBtn = document.createElement('button');
+          applyBtn.type = 'button';
+          applyBtn.className = 'flex-1 text-left min-w-0 active:opacity-75 transition';
+          const rotP = Math.round((p.rot / 255) * 100);
+          const vibP = Math.round((p.vib / 255) * 100);
+          applyBtn.innerHTML = `
+            <div class="text-xs font-bold text-white truncate">${escapeHtml(p.name)}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">回転 ${rotP}% / 振動 ${vibP}% / 吸引 ${p.suc === 0 ? 'OFF' : 'Lv.' + p.suc}</div>
+          `;
+          applyBtn.addEventListener('click', () => {
+            stopRhythm();
+            state.rot = p.rot;
+            state.vib = p.vib;
+            state.suc = p.suc;
+            renderControls();
+            scheduleRotVibSend(true);
+            sendSuctionNow();
+            showToast(`「${p.name}」を適用しました`);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.setAttribute('aria-label', `${p.name} を削除`);
+          delBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-700/60 transition shrink-0';
+          delBtn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+          delBtn.addEventListener('click', () => {
+            state.presets = state.presets.filter(item => item.id !== p.id);
+            saveJSON('m3_presets', state.presets);
+            renderPresets();
+            showToast(`「${p.name}」を削除しました`);
+          });
+
+          wrap.appendChild(applyBtn);
+          wrap.appendChild(delBtn);
+          el.presetList.appendChild(wrap);
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, c => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+      }
+
+      // ===== Module Visibility Options =====
+      function applyModuleVisibility() {
+        let visibleCount = 0;
+        MODULE_DEFS.forEach(def => {
+          const sec = document.querySelector(`[data-module="${def.key}"]`);
+          if (!sec) return;
+          const show = Boolean(state.modules[def.key]);
+          sec.classList.toggle('hidden', !show);
+          if (show) visibleCount++;
+        });
+        el.emptyModulesNotice.classList.toggle('hidden', visibleCount > 0);
+        saveJSON('m3_modules', state.modules);
+      }
+
+      function renderModuleToggles() {
+        el.moduleToggleList.innerHTML = '';
+        MODULE_DEFS.forEach(def => {
+          const enabled = Boolean(state.modules[def.key]);
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-3 rounded-xl bg-slate-800/70 border border-slate-700/60 px-3.5 py-2.5';
+
+          const info = document.createElement('div');
+          info.className = 'min-w-0';
+          info.innerHTML = `
+            <p class="text-xs font-semibold text-white">${def.label}</p>
+            <p class="text-[11px] text-slate-400 truncate">${def.desc}</p>
+          `;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.setAttribute('role', 'switch');
+          btn.setAttribute('aria-checked', String(enabled));
+          btn.className = `toggle-track relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 cursor-pointer ${enabled ? 'bg-indigo-500' : 'bg-slate-700'}`;
+          btn.innerHTML = `<span class="toggle-dot inline-block h-5 w-5 rounded-full bg-white shadow transform ${enabled ? 'translate-x-5' : 'translate-x-0'}"></span>`;
+          btn.addEventListener('click', () => {
+            state.modules[def.key] = !state.modules[def.key];
+            if (def.key === 'rhythm' && !state.modules.rhythm && state.rhythmRunning) {
+              stopRhythm();
+            }
+            applyModuleVisibility();
+            renderModuleToggles();
+          });
+
+          row.appendChild(info);
+          row.appendChild(btn);
+          el.moduleToggleList.appendChild(row);
+        });
+      }
+
+      function openSettings() {
+        renderModuleToggles();
+        el.chkAcceptAllDevices.checked = state.acceptAllDevices;
+        el.settingsModal.classList.remove('hidden');
+        el.settingsModal.classList.add('flex');
+      }
+
+      function closeSettings() {
+        el.settingsModal.classList.add('hidden');
+        el.settingsModal.classList.remove('flex');
+      }
+
+      // ===== Remote AI Bridge (ntfy.sh SSE) & Sequence Engine =====
+      function generateRandomTopic() {
+        const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+        let out = 'm3-';
+        for (let i = 0; i < 14; i++) {
+          out += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return out;
+      }
+
+      if (!state.remoteTopic) {
+        state.remoteTopic = generateRandomTopic();
+        saveJSON('m3_remote_topic', state.remoteTopic);
+      }
+
+      function stopSequence() {
+        if (state.seqTimer) {
+          clearTimeout(state.seqTimer);
+          state.seqTimer = null;
+        }
+        state.seqRunning = false;
+        el.remoteSeqBar.classList.add('hidden');
+      }
+
+      function applyCommandStep(step) {
+        let rotVibChanged = false;
+        if (typeof step.rot === 'number' && !Number.isNaN(step.rot)) {
+          state.rot = Math.max(0, Math.min(255, Math.round(step.rot)));
+          rotVibChanged = true;
+        }
+        if (typeof step.vib === 'number' && !Number.isNaN(step.vib)) {
+          state.vib = Math.max(0, Math.min(255, Math.round(step.vib)));
+          rotVibChanged = true;
+        }
+        if (rotVibChanged) scheduleRotVibSend(true);
+
+        if (typeof step.suc === 'number' && !Number.isNaN(step.suc)) {
+          state.suc = Math.max(0, Math.min(7, Math.round(step.suc)));
+          sendSuctionNow();
+        }
+        renderControls();
+      }
+
+      function runSequence(steps) {
+        stopSequence();
+        stopRhythm();
+        if (!Array.isArray(steps) || steps.length === 0) return;
+        state.seqRunning = true;
+        el.remoteSeqBar.classList.remove('hidden');
+
+        let idx = 0;
+        const next = () => {
+          if (!state.seqRunning || idx >= steps.length) {
+            stopSequence();
+            return;
+          }
+          const step = steps[idx];
+          el.remoteSeqText.textContent = `シーケンス再生中 (${idx + 1}/${steps.length})`;
+          applyCommandStep(step);
+          const waitMs = Math.max(150, Math.min(60000, Number(step.ms) || 1500));
+          idx++;
+          if (idx < steps.length) {
+            state.seqTimer = setTimeout(next, waitMs);
+          } else {
+            state.seqTimer = setTimeout(() => stopSequence(), waitMs);
+          }
+        };
+        next();
+      }
+
+      function handleRemotePayload(rawText) {
+        const trimmed = String(rawText || '').trim();
+        if (!trimmed) return;
+        el.remoteLastCmd.textContent = `最終受信: ${trimmed.slice(0, 40)}`;
+        addLog(`REMOTE RX: ${trimmed}`);
+
+        if (trimmed.toLowerCase() === 'stop') {
+          stopSequence();
+          stopRhythm();
+          state.rot = 0; state.vib = 0; state.suc = 0;
+          renderControls();
+          scheduleRotVibSend(true);
+          sendSuctionNow();
+          return;
+        }
+
+        let cmd;
+        try {
+          cmd = JSON.parse(trimmed);
+        } catch {
+          addLog('REMOTE JSON解析エラー', 'err');
+          return;
+        }
+
+        if (cmd.stop === true) {
+          stopSequence();
+          stopRhythm();
+          state.rot = 0; state.vib = 0; state.suc = 0;
+          renderControls();
+          scheduleRotVibSend(true);
+          sendSuctionNow();
+          return;
+        }
+
+        if (Array.isArray(cmd.seq)) {
+          runSequence(cmd.seq);
+          return;
+        }
+
+        if (typeof cmd.pattern === 'string' && ['wave', 'pulse', 'escalate', 'random'].includes(cmd.pattern)) {
+          stopSequence();
+          state.rhythmPattern = cmd.pattern;
+          if (typeof cmd.speed === 'number') {
+            state.rhythmSpeed = Math.max(1, Math.min(10, Math.round(cmd.speed)));
+          }
+          renderRhythmUI();
+          if (state.connected || state.demoMode) startRhythm();
+          return;
+        }
+
+        stopSequence();
+        stopRhythm();
+        applyCommandStep(cmd);
+      }
+
+      function renderRemoteUI(statusLabel, dotClass) {
+        el.inputRemoteTopic.value = state.remoteTopic;
+        if (state.remoteActive) {
+          el.remoteDot.className = dotClass || 'w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 shadow-[0_0_8px_#22d3ee]';
+          el.remoteStatus.textContent = statusLabel || '受信待機中 (ntfy.sh SSE)';
+          el.btnRemoteToggle.textContent = '待機停止';
+          el.btnRemoteToggle.className = 'shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-700 hover:bg-slate-600 active:scale-95 text-white transition';
+        } else {
+          el.remoteDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 transition-colors';
+          el.remoteStatus.textContent = statusLabel || '停止中（ntfy.sh 経由で即時受信）';
+          el.btnRemoteToggle.textContent = '待機開始';
+          el.btnRemoteToggle.className = 'shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white transition';
+        }
+      }
+
+      function stopRemoteListener(msg) {
+        if (state.remoteSource) {
+          try { state.remoteSource.close(); } catch {}
+          state.remoteSource = null;
+        }
+        state.remoteActive = false;
+        stopSequence();
+        renderRemoteUI(msg || '停止中（ntfy.sh 経由で即時受信）');
+      }
+
+      function startRemoteListener() {
+        const topic = el.inputRemoteTopic.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!topic || topic.length < 6) {
+          showToast('6文字以上の英数字チャンネルIDを入力してください');
+          return;
+        }
+        state.remoteTopic = topic;
+        saveJSON('m3_remote_topic', topic);
+        stopRemoteListener();
+
+        try {
+          const url = `https://ntfy.sh/${encodeURIComponent(topic)}/sse`;
+          const es = new EventSource(url);
+          state.remoteSource = es;
+          state.remoteActive = true;
+          renderRemoteUI('接続中...', 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0');
+
+          es.onopen = () => {
+            renderRemoteUI('受信待機中 (ntfy.sh SSE)', 'w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 shadow-[0_0_8px_#22d3ee]');
+            addLog(`REMOTE 待機開始: ${topic}`, 'ok');
+          };
+          es.onmessage = (event) => {
+            try {
+              const envelope = JSON.parse(event.data);
+              if (envelope && envelope.event === 'message' && typeof envelope.message === 'string') {
+                handleRemotePayload(envelope.message);
+              }
+            } catch {
+              handleRemotePayload(event.data);
+            }
+          };
+          es.onerror = () => {
+            if (state.remoteActive) {
+              renderRemoteUI('再接続中（通信状況を確認）', 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0');
+            }
+          };
+          showToast('リモート受信を開始しました');
+        } catch (err) {
+          stopRemoteListener('接続エラー');
+          addLog(`REMOTE 開始エラー: ${err.message || err}`, 'err');
+          showToast('リモート接続を開始できませんでした');
+        }
+      }
+
+      async function copyTextSafe(text) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch {}
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      // ===== Emergency Stop =====
+      function emergencyStop() {
+        stopSequence();
+        stopRhythm();
+        if (state.remoteActive) {
+          stopRemoteListener('全停止により受信を一時停止');
+        }
+        state.rot = 0;
+        state.vib = 0;
+        state.suc = 0;
+        renderControls();
+        scheduleRotVibSend(true);
+        sendSuctionNow();
+        showToast('すべて停止しました');
+      }
+
+      // ===== Event Listeners =====
+      el.btnConnect.addEventListener('click', toggleConnect);
+      el.btnSettings.addEventListener('click', openSettings);
+      el.btnCloseSettings.addEventListener('click', closeSettings);
+      el.settingsModal.addEventListener('click', (e) => {
+        if (e.target === el.settingsModal) closeSettings();
+      });
+
+      el.btnDemoToggle.addEventListener('click', () => {
+        state.demoMode = !state.demoMode;
+        if (!state.demoMode) stopRhythm();
+        updateConnectionUI();
+        showToast(state.demoMode ? 'デモモードを開始しました' : 'デモモードを終了しました');
+      });
+
+      el.btnWakeLock.addEventListener('click', () => setWakeLock(!state.wakeLockEnabled));
+
+      el.sliderRot.addEventListener('input', () => {
+        if (state.rhythmRunning && el.chkRhythmRot.checked) stopRhythm();
+        state.rot = Number(el.sliderRot.value);
+        renderControls();
+        scheduleRotVibSend(false);
+      });
+      el.sliderRot.addEventListener('change', () => scheduleRotVibSend(true));
+      el.btnRotZero.addEventListener('click', () => {
+        if (state.rhythmRunning && el.chkRhythmRot.checked) stopRhythm();
+        state.rot = 0;
+        renderControls();
+        scheduleRotVibSend(true);
+      });
+      document.querySelectorAll('.rot-step').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.rhythmRunning && el.chkRhythmRot.checked) stopRhythm();
+          state.rot = Number(btn.dataset.rot);
+          renderControls();
+          scheduleRotVibSend(true);
+        });
+      });
+
+      el.sliderVib.addEventListener('input', () => {
+        if (state.rhythmRunning && el.chkRhythmVib.checked) stopRhythm();
+        state.vib = Number(el.sliderVib.value);
+        renderControls();
+        scheduleRotVibSend(false);
+      });
+      el.sliderVib.addEventListener('change', () => scheduleRotVibSend(true));
+      el.btnVibZero.addEventListener('click', () => {
+        if (state.rhythmRunning && el.chkRhythmVib.checked) stopRhythm();
+        state.vib = 0;
+        renderControls();
+        scheduleRotVibSend(true);
+      });
+      document.querySelectorAll('.vib-step').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.rhythmRunning && el.chkRhythmVib.checked) stopRhythm();
+          state.vib = Number(btn.dataset.vib);
+          renderControls();
+          scheduleRotVibSend(true);
+        });
+      });
+
+      document.querySelectorAll('.rhythm-pat').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.rhythmPattern = btn.dataset.pattern;
+          renderRhythmUI();
+          if (state.rhythmRunning) startRhythm();
+        });
+      });
+      el.sliderRhythmSpeed.addEventListener('input', () => {
+        state.rhythmSpeed = Number(el.sliderRhythmSpeed.value);
+        renderRhythmUI();
+        if (state.rhythmRunning) startRhythm();
+      });
+      el.btnRhythmToggle.addEventListener('click', () => {
+        if (state.rhythmRunning) stopRhythm();
+        else startRhythm();
+      });
+
+      el.btnSavePreset.addEventListener('click', () => {
+        const name = el.inputPresetName.value.trim() || `プリセット ${state.presets.length + 1}`;
+        state.presets.push({
+          id: 'p_' + Date.now(),
+          name,
+          rot: state.rot,
+          vib: state.vib,
+          suc: state.suc
+        });
+        saveJSON('m3_presets', state.presets);
+        el.inputPresetName.value = '';
+        renderPresets();
+        showToast(`「${name}」を保存しました`);
+      });
+
+      el.btnSendHex.addEventListener('click', async () => {
+        const cleaned = el.inputRawHex.value.replace(/[^0-9a-fA-F]/g, '');
+        if (cleaned.length < 2 || cleaned.length % 2 !== 0) {
+          showToast('偶数桁の16進数（例: A0033C000000AA）を入力してください');
+          return;
+        }
+        const bytes = new Uint8Array(cleaned.match(/.{2}/g).map(h => parseInt(h, 16)));
+        const ok = await writeBytes(bytes);
+        if (!ok) showToast('未接続です（接続またはデモ開始してください）');
+      });
+
+      el.btnClearLog.addEventListener('click', () => {
+        el.logBox.innerHTML = '<div class="text-slate-500">待機中...</div>';
+      });
+
+      el.btnLayoutAll.addEventListener('click', () => {
+        MODULE_DEFS.forEach(d => { state.modules[d.key] = true; });
+        applyModuleVisibility();
+        renderModuleToggles();
+        showToast('すべての機能を表示しました');
+      });
+
+      el.btnLayoutMinimal.addEventListener('click', () => {
+        state.modules = {
+          rotation: true,
+          vibration: true,
+          suction: true,
+          rhythm: false,
+          presets: false,
+          wakeLock: false,
+          remote: false,
+          debug: false
+        };
+        if (state.rhythmRunning) stopRhythm();
+        applyModuleVisibility();
+        renderModuleToggles();
+        showToast('最小構成に切り替えました');
+      });
+
+      el.btnShowAllFromEmpty.addEventListener('click', () => {
+        MODULE_DEFS.forEach(d => { state.modules[d.key] = true; });
+        applyModuleVisibility();
+        showToast('すべての機能を表示しました');
+      });
+
+      el.chkAcceptAllDevices.addEventListener('change', () => {
+        state.acceptAllDevices = el.chkAcceptAllDevices.checked;
+        saveJSON('m3_accept_all', state.acceptAllDevices);
+      });
+
+      el.btnRemoteToggle.addEventListener('click', () => {
+        if (state.remoteActive) {
+          stopRemoteListener();
+          showToast('リモート受信を停止しました');
+        } else {
+          startRemoteListener();
+        }
+      });
+
+      el.btnGenTopic.addEventListener('click', () => {
+        if (state.remoteActive) stopRemoteListener();
+        state.remoteTopic = generateRandomTopic();
+        saveJSON('m3_remote_topic', state.remoteTopic);
+        renderRemoteUI();
+        showToast('新しい秘密IDを生成しました');
+      });
+
+      el.inputRemoteTopic.addEventListener('change', () => {
+        const cleaned = el.inputRemoteTopic.value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+        if (cleaned) {
+          state.remoteTopic = cleaned;
+          saveJSON('m3_remote_topic', cleaned);
+          el.inputRemoteTopic.value = cleaned;
+        }
+      });
+
+      el.btnCopyAiPrompt.addEventListener('click', async () => {
+        const topic = (el.inputRemoteTopic.value.trim() || state.remoteTopic).replace(/[^a-zA-Z0-9_-]/g, '');
+        const snippet = [
+          `以下のエンドポイントに fetch で POST すると手元の J-Mirage3 を操作できます:`,
+          `URL: https://ntfy.sh/${topic}`,
+          ``,
+          `// 単発操作 (rot: 0-255, vib: 0-255, suc: 0-7)`,
+          `fetch("https://ntfy.sh/${topic}", { method: "POST", body: JSON.stringify({ rot: 140, vib: 100, suc: 2 }) });`,
+          ``,
+          `// 時間付きシーケンス (ms は各ステップの継続時間)`,
+          `fetch("https://ntfy.sh/${topic}", { method: "POST", body: JSON.stringify({ seq: [{ rot: 80, vib: 60, suc: 1, ms: 3000 }, { rot: 200, vib: 180, suc: 4, ms: 4000 }] }) });`,
+          ``,
+          `// 全停止`,
+          `fetch("https://ntfy.sh/${topic}", { method: "POST", body: JSON.stringify({ stop: true }) });`
+        ].join('\n');
+        const ok = await copyTextSafe(snippet);
+        showToast(ok ? 'AI用の送信コードをコピーしました' : 'コピーに失敗しました');
+      });
+
+      el.btnStopSeq.addEventListener('click', () => {
+        stopSequence();
+        showToast('シーケンスを停止しました');
+      });
+
+      el.btnRemoteTest.addEventListener('click', async () => {
+        if (!state.remoteActive) {
+          showToast('先に「待機開始」を押してください');
+          return;
+        }
+        try {
+          const url = `https://ntfy.sh/${encodeURIComponent(state.remoteTopic)}`;
+          await fetch(url, {
+            method: 'POST',
+            body: JSON.stringify({ rot: 80, vib: 60, suc: 1 })
+          });
+          showToast('テスト指示を送信しました');
+        } catch (err) {
+          addLog(`テスト送信エラー: ${err.message || err}`, 'err');
+          showToast('テスト送信に失敗しました');
+        }
+      });
+
+      window.addEventListener('beforeunload', () => stopRemoteListener());
+
+      el.btnEmergencyStop.addEventListener('click', emergencyStop);
+
+      // ===== Init =====
+      buildSuctionGrid();
+      renderControls();
+      renderRhythmUI();
+      renderPresets();
+      renderWakeLock();
+      renderRemoteUI();
+      applyModuleVisibility();
+      updateConnectionUI();
+    })();
+  </script>
+</body>
+</html>
