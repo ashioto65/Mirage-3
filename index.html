@@ -124,6 +124,24 @@
       </button>
     </section>
 
+    <!-- PiP Background Keep-Alive Bar -->
+    <section id="secPip" data-module="pip" class="rounded-2xl bg-slate-900/80 border border-slate-800/90 px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor"/>
+        </svg>
+        <div class="min-w-0">
+          <p class="text-xs font-semibold text-slate-100">PiP小窓でバックグラウンド維持</p>
+          <p id="pipStatus" class="text-[11px] text-slate-400 truncate">他アプリ操作中も通信を維持（一時停止＝全停止）</p>
+        </div>
+      </div>
+      <button id="btnPipToggle" type="button"
+        class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 active:scale-95 text-white transition">
+        小窓を開く
+      </button>
+    </section>
+
     <!-- Rotation Card -->
     <section id="secRotation" data-module="rotation" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
       <div class="flex items-center justify-between">
@@ -401,6 +419,10 @@
     </div>
   </div>
 
+  <!-- Hidden Canvas & Video for Picture-in-Picture Keep-Alive -->
+  <canvas id="pipCanvas" width="320" height="180" class="hidden"></canvas>
+  <video id="pipVideo" muted playsinline style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none;"></video>
+
   <!-- Toast Container -->
   <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
     <div id="toastInner" class="px-4 py-2 rounded-full bg-slate-800/95 border border-slate-600 text-xs font-medium text-white shadow-xl whitespace-nowrap"></div>
@@ -419,6 +441,7 @@
         { key: 'rhythm',    label: '自動リズム運転',         desc: '波・パルス・上昇・ランダムの自動制御' },
         { key: 'presets',   label: 'プリセット保存',         desc: '好みの組み合わせを保存＆呼び出し' },
         { key: 'wakeLock',  label: '画面スリープ防止バー',   desc: '操作中の画面オフ・切断を防止' },
+        { key: 'pip',       label: 'PiP小窓維持バー',        desc: '動画小窓を浮かべて他アプリ操作中も通信を維持' },
         { key: 'remote',    label: 'AIミニアプリ連携（リモート）', desc: 'ntfy.sh 経由でAIからの指示・シーケンスを即時受信' },
         { key: 'debug',     label: 'BLE通信ログ / Hex送信',  desc: '送信コマンド確認と手動テスト' }
       ];
@@ -430,6 +453,7 @@
         rhythm: true,
         presets: true,
         wakeLock: true,
+        pip: true,
         remote: true,
         debug: false
       };
@@ -486,7 +510,11 @@
         remoteActive: false,
         remoteSource: null,
         seqTimer: null,
-        seqRunning: false
+        seqRunning: false,
+        pipActive: false,
+        pipTimer: null,
+        pipStream: null,
+        pipTick: 0
       };
 
       // ===== DOM Refs =====
@@ -500,6 +528,10 @@
         btnDemoToggle: document.getElementById('btnDemoToggle'),
         btnWakeLock: document.getElementById('btnWakeLock'),
         wakeLockStatus: document.getElementById('wakeLockStatus'),
+        pipStatus: document.getElementById('pipStatus'),
+        btnPipToggle: document.getElementById('btnPipToggle'),
+        pipCanvas: document.getElementById('pipCanvas'),
+        pipVideo: document.getElementById('pipVideo'),
         sliderRot: document.getElementById('sliderRot'),
         rotPct: document.getElementById('rotPct'),
         btnRotZero: document.getElementById('btnRotZero'),
@@ -790,6 +822,167 @@
         }
       }
 
+      // ===== Picture-in-Picture Keep-Alive =====
+      function drawPipFrame() {
+        const canvas = el.pipCanvas;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const w = canvas.width;
+        const h = canvas.height;
+        state.pipTick = (state.pipTick + 1) % 60;
+
+        // Background
+        ctx.fillStyle = '#0b0d14';
+        ctx.fillRect(0, 0, w, h);
+
+        // Subtle border
+        ctx.strokeStyle = state.connected ? '#10b981' : (state.demoMode ? '#f59e0b' : '#334155');
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, w - 4, h - 4);
+
+        // Header line
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 18px Inter, sans-serif';
+        ctx.fillText('J-Mirage3', 16, 30);
+
+        // Live heartbeat dot so Android sees continuous frame updates
+        const pulseAlpha = 0.45 + 0.55 * Math.abs(Math.sin(state.pipTick * 0.4));
+        ctx.fillStyle = state.remoteActive
+          ? `rgba(34, 211, 238, ${pulseAlpha.toFixed(2)})`
+          : (state.connected ? `rgba(52, 211, 153, ${pulseAlpha.toFixed(2)})` : `rgba(148, 163, 184, ${pulseAlpha.toFixed(2)})`);
+        ctx.beginPath();
+        ctx.arc(w - 22, 24, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Status subtitle
+        ctx.font = '13px Inter, sans-serif';
+        ctx.fillStyle = '#94a3b8';
+        const bleLabel = state.connected ? 'BLE接続中' : (state.demoMode ? 'デモ動作中' : 'BLE未接続');
+        const remLabel = state.remoteActive ? 'AI待機中' : 'AIオフ';
+        ctx.fillText(`${bleLabel} / ${remLabel}`, 16, 52);
+
+        // 3 metric boxes
+        const rotP = Math.round((state.rot / 255) * 100);
+        const vibP = Math.round((state.vib / 255) * 100);
+        const sucTxt = state.suc === 0 ? 'OFF' : `Lv.${state.suc}`;
+        const items = [
+          { label: '回転', val: `${rotP}%`, color: '#fbbf24' },
+          { label: '振動', val: `${vibP}%`, color: '#f472b6' },
+          { label: '吸引', val: sucTxt,     color: '#38bdf8' }
+        ];
+
+        const boxW = 90;
+        const gap = 9;
+        const startX = 16;
+        items.forEach((it, i) => {
+          const x = startX + i * (boxW + gap);
+          ctx.fillStyle = '#151926';
+          ctx.fillRect(x, 68, boxW, 70);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '12px Inter, sans-serif';
+          ctx.fillText(it.label, x + 10, 88);
+          ctx.fillStyle = it.color;
+          ctx.font = 'bold 22px Inter, sans-serif';
+          ctx.fillText(it.val, x + 10, 122);
+        });
+
+        // Footer hint
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText('一時停止ボタン = 全停止(STOP)', 16, 162);
+      }
+
+      function renderPipUI() {
+        if (state.pipActive) {
+          el.pipStatus.textContent = '小窓で維持中（他アプリへ切替OK）';
+          el.btnPipToggle.textContent = '小窓を閉じる';
+          el.btnPipToggle.className = 'shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-700 hover:bg-slate-600 active:scale-95 text-white transition';
+        } else {
+          el.pipStatus.textContent = '他アプリ操作中も通信を維持（一時停止＝全停止）';
+          el.btnPipToggle.textContent = '小窓を開く';
+          el.btnPipToggle.className = 'shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 active:scale-95 text-white transition';
+        }
+      }
+
+      function stopPipLoop() {
+        if (state.pipTimer) {
+          clearInterval(state.pipTimer);
+          state.pipTimer = null;
+        }
+        state.pipActive = false;
+        renderPipUI();
+      }
+
+      async function togglePip() {
+        if (!document.pictureInPictureEnabled || typeof el.pipVideo.requestPictureInPicture !== 'function') {
+          showToast('このブラウザは PiP 小窓に対応していません');
+          return;
+        }
+
+        if (document.pictureInPictureElement === el.pipVideo) {
+          try { await document.exitPictureInPicture(); } catch {}
+          stopPipLoop();
+          return;
+        }
+
+        try {
+          drawPipFrame();
+          if (!state.pipStream) {
+            if (typeof el.pipCanvas.captureStream !== 'function') {
+              showToast('captureStream が非対応のため PiP できません');
+              return;
+            }
+            state.pipStream = el.pipCanvas.captureStream(2);
+            el.pipVideo.srcObject = state.pipStream;
+          }
+
+          await el.pipVideo.play();
+          if (el.pipVideo.readyState < 1) {
+            await new Promise(resolve => {
+              el.pipVideo.addEventListener('loadedmetadata', resolve, { once: true });
+            });
+          }
+
+          await el.pipVideo.requestPictureInPicture();
+          state.pipActive = true;
+          renderPipUI();
+
+          if (state.pipTimer) clearInterval(state.pipTimer);
+          state.pipTimer = setInterval(drawPipFrame, 500);
+
+          if ('mediaSession' in navigator) {
+            try {
+              navigator.mediaSession.metadata = new MediaMetadata({
+                title: 'J-Mirage3 Controller',
+                artist: 'BLE Keep-Alive'
+              });
+              navigator.mediaSession.setActionHandler('pause', () => {
+                emergencyStop();
+                if (el.pipVideo.paused) el.pipVideo.play().catch(() => {});
+              });
+            } catch {}
+          }
+          showToast('PiP小窓を開きました（他アプリへ切替OK）');
+        } catch (err) {
+          stopPipLoop();
+          addLog(`PiPエラー: ${err.message || err}`, 'err');
+          showToast('PiP小窓を開けませんでした');
+        }
+      }
+
+      el.pipVideo.addEventListener('leavepictureinpicture', () => {
+        stopPipLoop();
+      });
+
+      el.pipVideo.addEventListener('pause', () => {
+        if (document.pictureInPictureElement === el.pipVideo) {
+          if (state.rot > 0 || state.vib > 0 || state.suc > 0 || state.rhythmRunning || state.seqRunning) {
+            emergencyStop();
+          }
+          drawPipFrame();
+        }
+      });
+
       // ===== Controls Rendering =====
       function renderControls() {
         el.sliderRot.value = state.rot;
@@ -803,6 +996,7 @@
           : state.suc <= 3 ? `Lv.${state.suc}（連続）` : `Lv.${state.suc}（リズム）`;
 
         // Update suction grid buttons
+        if (state.pipActive) drawPipFrame();
         el.suctionGrid.querySelectorAll('button[data-suc]').forEach(btn => {
           const lv = Number(btn.dataset.suc);
           const active = lv === state.suc;
@@ -1288,6 +1482,7 @@
       });
 
       el.btnWakeLock.addEventListener('click', () => setWakeLock(!state.wakeLockEnabled));
+      el.btnPipToggle.addEventListener('click', togglePip);
 
       el.sliderRot.addEventListener('input', () => {
         if (state.rhythmRunning && el.chkRhythmRot.checked) stopRhythm();
@@ -1395,6 +1590,7 @@
           rhythm: false,
           presets: false,
           wakeLock: false,
+          pip: false,
           remote: false,
           debug: false
         };
@@ -1483,7 +1679,7 @@
         }
       });
 
-      window.addEventListener('beforeunload', () => stopRemoteListener());
+      window.addEventListener('beforeunload', () => { stopRemoteListener(); stopPipLoop(); });
 
       el.btnEmergencyStop.addEventListener('click', emergencyStop);
 
@@ -1493,6 +1689,7 @@
       renderRhythmUI();
       renderPresets();
       renderWakeLock();
+      renderPipUI();
       renderRemoteUI();
       applyModuleVisibility();
       updateConnectionUI();
