@@ -232,12 +232,40 @@
         <button type="button" data-pattern="random" class="rhythm-pat py-2 rounded-xl text-xs font-semibold border transition">ランダム</button>
       </div>
 
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between text-xs text-slate-400">
-          <span>スピード</span>
-          <span id="rhythmSpeedLabel" class="font-semibold text-violet-300">標準</span>
+      <div class="space-y-3 pt-0.5">
+        <div class="rounded-xl bg-slate-800/50 border border-slate-700/60 p-3 space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">強さの範囲（下限〜上限）</span>
+            <span id="rhythmRangeSummary" class="font-mono font-semibold text-violet-300">70 〜 170</span>
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>下限（最小）</span>
+              <span id="rhythmMinLabel" class="font-mono text-slate-200">70 (27%)</span>
+            </div>
+            <input id="sliderRhythmMin" type="range" min="0" max="255" value="70" class="ctrl-slider" style="--thumb-color: #a78bfa;" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span>上限（最大）</span>
+              <span id="rhythmMaxLabel" class="font-mono text-slate-200">170 (67%)</span>
+            </div>
+            <input id="sliderRhythmMax" type="range" min="0" max="255" value="170" class="ctrl-slider" style="--thumb-color: #8b5cf6;" />
+          </div>
         </div>
-        <input id="sliderRhythmSpeed" type="range" min="1" max="10" value="5" class="ctrl-slider" style="--thumb-color: #8b5cf6;" />
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>変化のゆっくりさ（1周期）</span>
+            <span id="rhythmSpeedLabel" class="font-semibold text-violet-300">16秒 / 周（ゆっくり）</span>
+          </div>
+          <input id="sliderRhythmSpeed" type="range" min="2" max="60" value="16" class="ctrl-slider" style="--thumb-color: #8b5cf6;" />
+          <div class="flex justify-between text-[10px] text-slate-500 px-0.5">
+            <span>2秒（速い）</span>
+            <span>30秒</span>
+            <span>60秒（超スロー）</span>
+          </div>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2 pt-0.5">
@@ -494,9 +522,14 @@
         suc: 0,
         rhythmRunning: false,
         rhythmPattern: 'wave',
-        rhythmSpeed: 5,
+        rhythmMin: loadJSON('m3_rhythm_min', 70),
+        rhythmMax: loadJSON('m3_rhythm_max', 170),
+        rhythmCycleSec: loadJSON('m3_rhythm_cycle', 16),
         rhythmTimer: null,
-        rhythmStep: 0,
+        rhythmPhase: 0,
+        rhythmLastTickMs: 0,
+        rhythmNextRandomMs: 0,
+        rhythmRandomVal: 70,
         wakeLockSentinel: null,
         wakeLockEnabled: false,
         modules: { ...DEFAULT_MODULES, ...loadJSON('m3_modules', {}) },
@@ -541,6 +574,11 @@
         sucLabel: document.getElementById('sucLabel'),
         suctionGrid: document.getElementById('suctionGrid'),
         btnRhythmToggle: document.getElementById('btnRhythmToggle'),
+        sliderRhythmMin: document.getElementById('sliderRhythmMin'),
+        rhythmMinLabel: document.getElementById('rhythmMinLabel'),
+        sliderRhythmMax: document.getElementById('sliderRhythmMax'),
+        rhythmMaxLabel: document.getElementById('rhythmMaxLabel'),
+        rhythmRangeSummary: document.getElementById('rhythmRangeSummary'),
         sliderRhythmSpeed: document.getElementById('sliderRhythmSpeed'),
         rhythmSpeedLabel: document.getElementById('rhythmSpeedLabel'),
         chkRhythmRot: document.getElementById('chkRhythmRot'),
@@ -1032,9 +1070,22 @@
             : 'rhythm-pat py-2 rounded-xl text-xs font-semibold border border-slate-700/80 bg-slate-800/70 text-slate-400 hover:text-slate-200 transition';
         });
 
-        const speedLabels = ['', 'とても遅い', '遅い', 'やや遅い', '少し遅い', '標準', 'やや速い', '速い', 'かなり速い', '高速', '最速'];
-        el.rhythmSpeedLabel.textContent = speedLabels[state.rhythmSpeed] || '標準';
-        el.sliderRhythmSpeed.value = state.rhythmSpeed;
+        const minV = Math.max(0, Math.min(255, Math.round(state.rhythmMin)));
+        const maxV = Math.max(minV, Math.min(255, Math.round(state.rhythmMax)));
+        state.rhythmMin = minV;
+        state.rhythmMax = maxV;
+
+        el.sliderRhythmMin.value = minV;
+        el.sliderRhythmMax.value = maxV;
+        el.rhythmMinLabel.textContent = `${minV} (${Math.round((minV / 255) * 100)}%)`;
+        el.rhythmMaxLabel.textContent = `${maxV} (${Math.round((maxV / 255) * 100)}%)`;
+        el.rhythmRangeSummary.textContent = `${minV} 〜 ${maxV}`;
+
+        const sec = Math.max(2, Math.min(60, Math.round(state.rhythmCycleSec)));
+        state.rhythmCycleSec = sec;
+        const tempoTag = sec <= 4 ? '速い' : sec <= 10 ? '標準' : sec <= 25 ? 'ゆっくり' : sec <= 45 ? 'とても遅い' : '超スロー';
+        el.rhythmSpeedLabel.textContent = `${sec}秒 / 周（${tempoTag}）`;
+        el.sliderRhythmSpeed.value = sec;
 
         if (state.rhythmRunning) {
           el.btnRhythmToggle.textContent = '停止';
@@ -1045,20 +1096,21 @@
         }
       }
 
-      function computeRhythmValue(pattern, step) {
+      function computeRhythmValue(pattern, phase) {
+        const minV = state.rhythmMin;
+        const maxV = Math.max(minV, state.rhythmMax);
+        const span = maxV - minV;
         if (pattern === 'wave') {
-          const s = (Math.sin(step * 0.35) + 1) / 2;
-          return Math.round(35 + s * 220);
+          const s = (Math.sin(phase * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+          return Math.round(minV + s * span);
         }
         if (pattern === 'pulse') {
-          return (step % 4 < 2) ? 230 : 25;
+          return phase < 0.5 ? maxV : minV;
         }
         if (pattern === 'escalate') {
-          const cycle = step % 16;
-          return cycle === 15 ? 0 : Math.round(30 + (cycle / 14) * 225);
+          return phase < 0.92 ? Math.round(minV + (phase / 0.92) * span) : minV;
         }
-        // random
-        return Math.round(30 + Math.random() * 225);
+        return Math.max(minV, Math.min(maxV, state.rhythmRandomVal));
       }
 
       function startRhythm() {
@@ -1072,27 +1124,43 @@
         }
         stopRhythm();
         state.rhythmRunning = true;
-        state.rhythmStep = 0;
+        state.rhythmPhase = 0;
+        state.rhythmLastTickMs = Date.now();
+        state.rhythmNextRandomMs = 0;
         renderRhythmUI();
 
-        const intervalMs = Math.max(220, 1250 - state.rhythmSpeed * 100);
+        let lastSucUpdateMs = 0;
         const tick = () => {
-          const val = computeRhythmValue(state.rhythmPattern, state.rhythmStep++);
-          let rotVibChanged = false;
+          const now = Date.now();
+          const dtSec = Math.min(1, (now - state.rhythmLastTickMs) / 1000);
+          state.rhythmLastTickMs = now;
+          state.rhythmPhase = (state.rhythmPhase + dtSec / Math.max(2, state.rhythmCycleSec)) % 1;
+
+          if (state.rhythmPattern === 'random' && now >= state.rhythmNextRandomMs) {
+            const span = Math.max(0, state.rhythmMax - state.rhythmMin);
+            state.rhythmRandomVal = Math.round(state.rhythmMin + Math.random() * span);
+            const holdMs = Math.max(400, (state.rhythmCycleSec * 1000) / 6);
+            state.rhythmNextRandomMs = now + holdMs;
+          }
+
+          const val = computeRhythmValue(state.rhythmPattern, state.rhythmPhase);
+          const prevRot = state.rot;
+          const prevVib = state.vib;
+
           if (el.chkRhythmRot.checked) {
             state.rot = val;
-            rotVibChanged = true;
           }
           if (el.chkRhythmVib.checked) {
             state.vib = state.rhythmPattern === 'wave'
-              ? computeRhythmValue('wave', state.rhythmStep + 4)
+              ? computeRhythmValue('wave', (state.rhythmPhase + 0.25) % 1)
               : val;
-            rotVibChanged = true;
           }
-          if (rotVibChanged) {
-            scheduleRotVibSend(true);
+          if (state.rot !== prevRot || state.vib !== prevVib) {
+            scheduleRotVibSend(false);
           }
-          if (el.chkRhythmSuc.checked && state.rhythmStep % 3 === 1) {
+
+          if (el.chkRhythmSuc.checked && now - lastSucUpdateMs >= Math.max(800, (state.rhythmCycleSec * 1000) / 8)) {
+            lastSucUpdateMs = now;
             const nextSuc = Math.max(1, Math.min(7, Math.round((val / 255) * 7)));
             if (nextSuc !== state.suc) {
               state.suc = nextSuc;
@@ -1102,7 +1170,7 @@
           renderControls();
         };
         tick();
-        state.rhythmTimer = setInterval(tick, intervalMs);
+        state.rhythmTimer = setInterval(tick, 150);
       }
 
       function stopRhythm() {
@@ -1346,8 +1414,21 @@
         if (typeof cmd.pattern === 'string' && ['wave', 'pulse', 'escalate', 'random'].includes(cmd.pattern)) {
           stopSequence();
           state.rhythmPattern = cmd.pattern;
-          if (typeof cmd.speed === 'number') {
-            state.rhythmSpeed = Math.max(1, Math.min(10, Math.round(cmd.speed)));
+          if (typeof cmd.min === 'number' && !Number.isNaN(cmd.min)) {
+            state.rhythmMin = Math.max(0, Math.min(255, Math.round(cmd.min)));
+            saveJSON('m3_rhythm_min', state.rhythmMin);
+          }
+          if (typeof cmd.max === 'number' && !Number.isNaN(cmd.max)) {
+            state.rhythmMax = Math.max(state.rhythmMin, Math.min(255, Math.round(cmd.max)));
+            saveJSON('m3_rhythm_max', state.rhythmMax);
+          }
+          if (typeof cmd.cycleSec === 'number' && !Number.isNaN(cmd.cycleSec)) {
+            state.rhythmCycleSec = Math.max(2, Math.min(60, Math.round(cmd.cycleSec)));
+            saveJSON('m3_rhythm_cycle', state.rhythmCycleSec);
+          } else if (typeof cmd.speed === 'number' && !Number.isNaN(cmd.speed)) {
+            const clamped = Math.max(1, Math.min(10, Math.round(cmd.speed)));
+            state.rhythmCycleSec = Math.round(62 - clamped * 6);
+            saveJSON('m3_rhythm_cycle', state.rhythmCycleSec);
           }
           renderRhythmUI();
           if (state.connected || state.demoMode) startRhythm();
@@ -1535,10 +1616,30 @@
           if (state.rhythmRunning) startRhythm();
         });
       });
-      el.sliderRhythmSpeed.addEventListener('input', () => {
-        state.rhythmSpeed = Number(el.sliderRhythmSpeed.value);
+      el.sliderRhythmMin.addEventListener('input', () => {
+        state.rhythmMin = Number(el.sliderRhythmMin.value);
+        if (state.rhythmMin > state.rhythmMax) {
+          state.rhythmMax = state.rhythmMin;
+          saveJSON('m3_rhythm_max', state.rhythmMax);
+        }
+        saveJSON('m3_rhythm_min', state.rhythmMin);
         renderRhythmUI();
-        if (state.rhythmRunning) startRhythm();
+      });
+
+      el.sliderRhythmMax.addEventListener('input', () => {
+        state.rhythmMax = Number(el.sliderRhythmMax.value);
+        if (state.rhythmMax < state.rhythmMin) {
+          state.rhythmMin = state.rhythmMax;
+          saveJSON('m3_rhythm_min', state.rhythmMin);
+        }
+        saveJSON('m3_rhythm_max', state.rhythmMax);
+        renderRhythmUI();
+      });
+
+      el.sliderRhythmSpeed.addEventListener('input', () => {
+        state.rhythmCycleSec = Number(el.sliderRhythmSpeed.value);
+        saveJSON('m3_rhythm_cycle', state.rhythmCycleSec);
+        renderRhythmUI();
       });
       el.btnRhythmToggle.addEventListener('click', () => {
         if (state.rhythmRunning) stopRhythm();
